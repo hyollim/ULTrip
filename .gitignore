@@ -1,0 +1,14 @@
+# Firebase / GCP 인증 키
+*.json
+!package.json
+
+# Jupyter 체크포인트
+.ipynb_checkpoints/
+
+# Python
+__pycache__/
+*.pyc
+.env
+
+# OS
+.DS_Store
