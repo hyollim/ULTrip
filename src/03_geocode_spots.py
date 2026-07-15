@@ -2,15 +2,14 @@
 geocode_spots.py
 
 firestore에서 주소만 있고 좌표가 없는 document를 찾아
-google geocoding API로 위도/경도를 자동 계산해서 채워 넣는다
+카카오 주소 검색 API로 위도/경도를 자동 계산해서 채워 넣는다
 
 INput: firestore 컬렉션 address 필드
 Output: 각 document에 latitude, longitude 필드가 추가된 firestore
 
-TODO: 지금은 API 응답의 정확도(location_type)를 확인 안 하고 좌표를 그대로 저장 중.
-      "~일대"처럼 애매한 주소는 부정확한 좌표가 나올 수 있어서,(TOUR001)
-      나중에 location_type(ROOFTOP/APPROXIMATE 등) 체크해서 부정확한 건
-      "확인필요"로 표시하는 로직 추가 필요.
+TODO: 지금은 API 응답의 정확도를 확인 안 하고 좌표를 그대로 저장 중.
+      "~일대"처럼 애매한 주소는 검색이 아예 실패하거나 부정확한 결과가 나올 수 있어서,
+      나중에 결과 를 확인해서 부정확한 건 "확인필요"로 표시하는 로직 추가 필요.
 """
 
 import os
@@ -24,36 +23,34 @@ load_dotenv(override=True)
 SERVICE_ACCOUNT_KEY_PATH = os.getenv("FIREBASE_KEY_PATH")
 db = firestore.Client.from_service_account_json(SERVICE_ACCOUNT_KEY_PATH)
 
-# Geocoding API 키
-GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY")
+# 카카오 API 키
+KAKAO_REST_API_KEY = os.getenv("KAKAO_REST_API_KEY")  # 이 줄 추가
 
 
 def geocode_address(address:str) -> tuple[float, float] | None:
     """
-    주소 문자열을 Google Geocoding API에 넣어 위도/경도 반환
+    주소 문자열을 카카오 주소 검색 API에 넣어 위도/경도 반환
     
     address: 도로명 주소 등
     반환값: (위도, 경도) 튜플, 실패 시 None
     """
 
-    url = "https://maps.googleapis.com/maps/api/geocode/json"
-    params = {
-        "address": address,
-        "key": GOOGLE_MAPS_API_KEY,
-    }
+    url = "https://dapi.kakao.com/v2/local/search/address.json"
+    headers = {"Authorization": f"KakaoAK {KAKAO_REST_API_KEY}"}
+    params = {"query": address}
 
-    response = requests.get(url, params=params)
+    response = requests.get(url, headers=headers, params=params)
     data = response.json()
 
-    response = requests.get(url, params=params)
-    data = response.json()
-
-    if data["status"] != "OK":
-        print(f"  [실패] {address} → 상태: {data['status']}")
+    documents = data.get("documents", [])
+    if not documents:
+        print(f"  [실패] {address} → 검색 결과 없음")
         return None
 
-    location = data["results"][0]["geometry"]["location"]  # 첫 번째 검색 결과 사용
-    return location["lat"], location["lng"]
+    result = documents[0]
+    lat = float(result["y"])   # 카카오는 y가 위도
+    lng = float(result["x"])   # 카카오는 x가 경도
+    return lat, lng
 
 
 def update_all_coordinates(collection_name: str):
