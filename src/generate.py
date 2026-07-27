@@ -53,7 +53,9 @@ def generate_answer(query: str, items: list[dict]) -> str: ##### 함수에서 re
     [답변]"""
 
     response = client.models.generate_content(
-        model="gemini-3.5-flash",
+        # model="gemini-3.5-flash", ##### 트래픽 문제
+        model="gemini-3.1-flash-lite",
+
         contents=prompt,
     )
 
