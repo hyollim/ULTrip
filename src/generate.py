@@ -1,15 +1,17 @@
 """
 generate.py
 
-검색된 정보와 사용자 질문을 Gemin에게 넘겨서 한국어 답변 생성
+itinerary.py가 만든 일자별 일정과 사용자 질문을 Gemini에게 넘겨서 한국어 답변 생성
 
-Input: 사용자 질문 + retrieve 함수가 찾은 정보 리스트
+Input: 사용자 질문 + plan_itinerary가 만든 일자별 일정
 Output: LLM이 생성한 답변 텍스트
 """
 
 import os
 from dotenv import load_dotenv
 from google import genai
+from google.genai.errors import ServerError
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 load_dotenv(override=True)
 
@@ -17,34 +19,47 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
-def build_context(items: list[dict]) -> str:
+def build_context(itinerary: list[dict]) -> str:
     """
-    검색된 항목 리스트를 LLM에게 줄 하나의 텍스트 블록으로 합치는 함수
-    
-    item: retrieve 함수가 반환한 [{"name": ..., "document": ..., "metadata": ...}, ...]
-    반환값: LLM 프롬프트에 넣을 참고자료 텍스트
-    """
-    context_parts = []
-    for i, item in enumerate(items, start=1):
-        context_parts.append(f"[{i}] {item['document']}")
-    return "\n".join(context_parts)
+    일자별 일정을 LLM에게 줄 하나의 텍스트 블록으로 합치는 함수
 
-def generate_answer(query: str, items: list[dict]) -> str: ##### 함수에서 retrieve의 어떤 함수 보는지
+    itinerary: plan_itinerary()가 반환한 [{"day":..., "spots":[...], "lunch":..., "dinner":...}, ...]
+    반환값: LLM 프롬프트에 넣을 참고자료 텍스트 (이미 날짜/동선이 정해진 상태)
     """
-    사용자 질문 + 검색된 정보를 조합해서 Gemini에게 답변을 생성시키는 함수
-    
-    query: 사용자 질문
-    items: retireve 함수로 찾은 정보 리스트
-    반환값: LLM이 생성한 답변 문자열
-    """
+    parts = []
+    for day in itinerary:
+        parts.append(f"[Day {day['day']}]")
+        for i, spot in enumerate(day["spots"], start=1):
+            parts.append(f"  {i}. {spot['document']}")
+        if day.get("lunch"):
+            parts.append(f"  점심: {day['lunch']['document']}")
+        if day.get("dinner"):
+            parts.append(f"  저녁: {day['dinner']['document']}")
+    return "\n".join(parts)
 
-    context = build_context(items)
+@retry(
+    retry=retry_if_exception_type(ServerError),
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=2, max=10),
+)
+def _generate_content_with_retry(prompt: str):
+    return client.models.generate_content(
+        # model="gemini-3.5-flash", # 트래픽 문제
+        model="gemini-3.1-flash-lite",
+        contents=prompt,
+    )
+
+# 사용자 질문 + 일자별 일정을 조합해서 Gemini에게 답변을 생성
+def generate_answer(query: str, itinerary: list[dict]) -> str:
+    context = build_context(itinerary)
 
     prompt = f"""당신은 울릉도 여행 추천 비서입니다.
-    아래 [참고자료]에 있는 정보(관광지, 음식점, 숙박 등)만 활용해서 사용자 질문에 답하세요.
-    참고자료에 없는 내용은 지어내지 말고, 모르면 모른다고 답하세요.
+    아래 [일정]은 이동 동선과 식사 시간을 이미 고려해 날짜별로 배분해 둔 결과입니다.
+    이 날짜 구성과 순서를 바꾸지 말고, [일정]에 나온 관광지와 점심/저녁 식당을 하나도 빠짐없이 모두 포함해서
+    자연스러운 한국어 여행 코스 설명으로 정리해 주세요. 일부만 골라 요약하지 마세요.
+    [일정]에 없는 내용은 지어내지 말고, 모르면 모른다고 답하세요.
 
-    [참고자료]
+    [일정]
     {context}
 
     [사용자 질문]
@@ -52,22 +67,19 @@ def generate_answer(query: str, items: list[dict]) -> str: ##### 함수에서 re
 
     [답변]"""
 
-    response = client.models.generate_content(
-        # model="gemini-3.5-flash", ##### 트래픽 문제
-        model="gemini-3.1-flash-lite",
-
-        contents=prompt,
-    )
+    response = _generate_content_with_retry(prompt)
 
     return response.text
 
 
 if __name__ == "__main__":
     from retrieve import retrieve_spots
+    from itinerary import plan_itinerary
 
-    test_query = "전망 좋은 곳 추천해줘"
-    spots = retrieve_spots(test_query)
-    answer = generate_answer(test_query, spots)
+    test_query = "2박 3일 여행 일정 추천해줘"
+    candidates = retrieve_spots(test_query)
+    itinerary = plan_itinerary(candidates, trip_days=3) # 일자 계산 함수 분리되어 있으므로, 따로 명시
+    answer = generate_answer(test_query, itinerary)
 
     print(f"질문: {test_query}\n")
     print(f"답변:\n{answer}")
