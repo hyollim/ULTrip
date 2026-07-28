@@ -4,7 +4,9 @@ geocode_spots.py
 firestore에서 주소만 있고 좌표가 없는 document를 찾아
 카카오 주소 검색 API로 위도/경도를 자동 계산해서 채워 넣는다
 
-INput: firestore 컬렉션 address 필드
+*실행 전 메인 코드 내 collections_to_geocode 변환 필요
+
+Input: firestore 컬렉션 address 필드
 Output: 각 document에 latitude, longitude 필드가 추가된 firestore
 
 TODO: 지금은 API 응답의 정확도를 확인 안 하고 좌표를 그대로 저장 중.
@@ -91,10 +93,10 @@ if __name__ == "__main__":
     
     # 좌표가 필요한 컬렉션
     collections_to_geocode = [
-        "tourist_spots",
-        # "restaurants",
+        # "tourist_spots",
+        "restaurants",
         # "accommodations",
-    ]
+]
 
     for collection_name in collections_to_geocode:
         print(f"\n*** {collection_name} 좌표 업데이트 시작 ***")

@@ -321,9 +321,6 @@ else:
             </div>
             """, unsafe_allow_html=True)
 
-            # AI 답변은 접이식으로 (카드 아래)
-            with st.expander("🤖 AI 추천 설명 보기"):
-                st.write(st.session_state.latest_answer)
 
             # 일자별 장소 리스트 (구석구석 스타일 카드, 클릭하면 상세 패널 + 지도 확대)
             for day in itinerary:
@@ -363,15 +360,7 @@ else:
 
         # ===== 세부일정 =====
         with tab_detail:
-            for day in itinerary:
-                st.markdown(f"<div style='font-size:17px; font-weight:800; margin:14px 0 6px;'>Day {day['day']}</div>",
-                            unsafe_allow_html=True)
-                for stop_no, item in enumerate(build_day_route(day), start=1):
-                    meta = item["metadata"]
-                    with st.container(border=True):
-                        st.markdown(f"**{stop_no}. [{badge_label(item)}] {meta.get('name', '')}**")
-                        st.caption(display_category(item))
-                        st.caption(item["document"][:100] + "...")
+            st.markdown(st.session_state.latest_answer)
 
     # ---------------- 가운데: 선택한 장소 상세 패널 (선택했을 때만 표시) ----------------
     if col_detail is not None:

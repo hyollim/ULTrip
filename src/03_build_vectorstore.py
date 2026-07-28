@@ -28,7 +28,8 @@ db = firestore.Client.from_service_account_json(SERVICE_ACCOUNT_KEY_PATH)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=GEMINI_API_KEY) 
 
-chroma_client = chromadb.PersistentClient(path="./chroma_db")
+CHROMA_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chroma_db")
+chroma_client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 
 
 # ------------ 컬렉션 별 템플릿 설정 --------------
@@ -38,7 +39,7 @@ COLLECTION_TEMPLATES = {
         "type_name": "관광지",  # 장소 속성
         "type_field": "category",   # 세부 속성
         "extra_fields": ["admission_fee", "operating_hours", "notes"],  # 의미 검색에 도움되는 정보. 자연어 문장으로 조합되어 임베딩됨
-        "metadata_fields": ["category"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링 등으로 사용)
+        "metadata_fields": ["category", "address", "admission_fee", "operating_hours", "notes"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링, UI 상세 표시 등으로 사용)
         # name/latitude/longitude는 upload_to_chroma에서 항상 포함됨
     },
 
@@ -46,7 +47,7 @@ COLLECTION_TEMPLATES = {
         "type_name": "음식점",
         "type_field": "food_category", # 260727) 현재 null -> 문장에선 미분류로 대체
         "extra_fields": ["signature_menu", "price_range", "operating_hours"],
-        "metadata_fields": ["food_category", "signature_menu"],
+        "metadata_fields": ["food_category", "address", "signature_menu", "price_range", "operating_hours"],
     }
 }
 
@@ -129,7 +130,7 @@ def upload_to_chroma(items: list[dict], collection_name: str):
             metadata[field] = item.get(field) or "" # none이면 빈 문자열로 대체 (chroma는 none 미허용)
 
         # 같은 id 있으면 덮어쓰기, 없으면 새로 추가
-        chroma_collection.upsert(
+        chroma_collection.upsert(   # (TODO) 데이터 변동 없어도 덮어쓰기 중. 건너뛰기 추가 필요
             ids=[item["id"]],
             embeddings=[vector],    # 검색 매칭에 사용되는 벡터
             documents=[text],   # 원문 문장 (이후 프롬프트에 활용)
