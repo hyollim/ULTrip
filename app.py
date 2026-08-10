@@ -414,10 +414,31 @@ else:
                 "lng": selected["metadata"]["longitude"],
             })
 
+        # 지도 우측 상단에 표시할 일자별 색상 범례 (실제 사용된 일수만큼만 생성,
+        # DAY_COLORS를 그대로 재사용해서 마커/폴리라인 색상과 항상 일치하도록 함)
+        legend_items = "".join(
+            f"""<div style="display:flex; align-items:center; gap:6px;">
+                    <span style="width:10px; height:10px; border-radius:50%;
+                                 background:{DAY_COLORS[i % len(DAY_COLORS)]}; display:inline-block;"></span>
+                    <span style="font-size:12.5px; color:#333;">{i+1}일차</span>
+                </div>"""
+            for i in range(len(itinerary))
+        )
+
         kakao_map_html = f"""
-        <div id="map" style="width:100%; height:760px; border-radius:8px;"></div>
-        <script type="text/javascript" src="//dapi.kakao.com/v2/maps/sdk.js?appkey={KAKAO_JS_KEY}"></script>
+        <div style="position:relative;">
+            <div id="map" style="width:100%; height:760px; border-radius:8px;"></div>
+            <div style="position:absolute; top:12px; right:12px; z-index:10;
+                        background:white; border-radius:10px; padding:10px 16px;
+                        box-shadow:0 2px 8px rgba(0,0,0,0.15);
+                        display:flex; gap:16px;">
+                {legend_items}
+            </div>
+        </div>
+        <script type="text/javascript"
+                src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={KAKAO_JS_KEY}&autoload=false"></script>
         <script>
+        kakao.maps.load(function() {{
             var container = document.getElementById('map');
             var options = {{
                 center: new kakao.maps.LatLng(37.4845, 130.9057),
@@ -463,10 +484,11 @@ else:
             var selected = {selected_json};
             if (selected) {{
                 map.setCenter(new kakao.maps.LatLng(selected.lat, selected.lng));
-                map.setLevel(4);  // 선택한 장소로 확대
+                map.setLevel(4);
             }} else if (markerData.length > 0) {{
-                map.setBounds(bounds, 60, 60, 60, 60);  // 여백을 두고 모든 마커가 보이게
+                map.setBounds(bounds, 60, 60, 60, 60);
             }}
+        }});
         </script>
         """
         components.html(kakao_map_html, height=780)
