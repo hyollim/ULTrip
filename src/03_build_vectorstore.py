@@ -39,7 +39,7 @@ COLLECTION_TEMPLATES = {
         "type_name": "관광지",  # 장소 속성
         "type_field": "category",   # 세부 속성
         "extra_fields": ["admission_fee", "operating_hours", "notes"],  # 의미 검색에 도움되는 정보. 자연어 문장으로 조합되어 임베딩됨
-        "metadata_fields": ["category", "address", "admission_fee", "operating_hours", "notes"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링, UI 상세 표시 등으로 사용)
+        "metadata_fields": ["category", "address", "admission_fee", "operating_hours", "notes", "search_rank"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링, UI 상세 표시 등으로 사용)
         # name/latitude/longitude는 upload_to_chroma에서 항상 포함됨
     },
 
