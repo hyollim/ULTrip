@@ -76,6 +76,7 @@ def call_area_based_list():
     )
     print(f"[areaBasedList1] status: {response.status_code}")
     _print_items(response.json(), "areaBasedList1")
+    # print(response.json())
  
  
 def call_search_keyword(keyword: str):
