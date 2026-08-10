@@ -12,5 +12,5 @@ __pycache__/
 # OS
 .DS_Store
 
-src/chroma_db/
+## src/chroma_db/
 venv/
