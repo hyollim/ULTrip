@@ -1,7 +1,3 @@
-"""
-app.py - 울릉트립 AI 여행비서 (디자인 퀄리티 고도화 및 레이아웃 최적화)
-"""
-
 import json
 import math
 import os
@@ -395,15 +391,60 @@ def render_ai_guide(answer_md: str):
         </div>''')
 
 
+def _item_latlng(item: dict) -> tuple:
+    meta = item["metadata"]
+    return float(meta["latitude"]), float(meta["longitude"])
+
+
+def _insert_at_nearest_position(route: list, meal_item: dict) -> list:
+    """meal_item을 route 안에서 우회 거리가 가장 적게 늘어나는 위치에 끼워넣는다 (cheapest insertion)"""
+    if not route or not has_coords(meal_item):
+        return route + [meal_item]
+
+    m_lat, m_lng = _item_latlng(meal_item)
+    best_idx, best_cost = len(route), float("inf")
+
+    for i in range(len(route) + 1):
+        if i == 0:
+            if not has_coords(route[0]):
+                continue
+            n_lat, n_lng = _item_latlng(route[0])
+            cost = haversine_km(m_lat, m_lng, n_lat, n_lng)
+        elif i == len(route):
+            if not has_coords(route[-1]):
+                continue
+            p_lat, p_lng = _item_latlng(route[-1])
+            cost = haversine_km(p_lat, p_lng, m_lat, m_lng)
+        else:
+            prev_item, next_item = route[i - 1], route[i]
+            if not (has_coords(prev_item) and has_coords(next_item)):
+                continue
+            p_lat, p_lng = _item_latlng(prev_item)
+            n_lat, n_lng = _item_latlng(next_item)
+            d_direct = haversine_km(p_lat, p_lng, n_lat, n_lng)
+            d_via = haversine_km(p_lat, p_lng, m_lat, m_lng) + haversine_km(m_lat, m_lng, n_lat, n_lng)
+            cost = d_via - d_direct
+
+        if cost < best_cost:
+            best_cost, best_idx = cost, i
+
+    route.insert(best_idx, meal_item)
+    return route
+
+
+# NOTE: 예전에는 여기서 recluster_by_geography()로 app.py 단에서 지리적 재군집화를
+# 했었지만, itinerary.py가 각도 스윕 클러스터링 + 수정된 2-Opt로 이미 올바르게
+# 처리하므로 제거함. app.py에서 다시 순서를 덮어쓰면 itinerary.py의 2-Opt 결과가
+# 무시되고 더 단순한(그리디) 순서로 되돌아가 버리는 문제가 있었음.
+
+
 def build_day_route(day: dict) -> list:
-    spots = day["spots"]
-    mid = (len(spots) + 1) // 2
-    route = spots[:mid]
+    """관광지 순서는 유지하되, 점심/저녁 식당은 동선상 우회 거리가 최소가 되는 위치에 삽입"""
+    route = list(day["spots"])
     if day.get("lunch"):
-        route.append(day["lunch"])
-    route += spots[mid:]
+        route = _insert_at_nearest_position(route, day["lunch"])
     if day.get("dinner"):
-        route.append(day["dinner"])
+        route = _insert_at_nearest_position(route, day["dinner"])
     return route
 
 
@@ -459,6 +500,7 @@ else:
     day_routes = [build_day_route(day) for day in itinerary]
 
     all_markers, day_paths, walk_paths = [], {}, []
+    estimated_days = set()
     total_km = 0.0
     JITTER_DEG = 0.0004
 
@@ -502,6 +544,10 @@ else:
             total_km += dist_m / 1000.0
         else:
             total_km += day_km
+            # 카카오모빌리티 라우팅 실패/쿼터 초과 시: 직선 연결로라도 동선을 시각화 (점선으로 구분)
+            if len(day_points) > 1:
+                day_paths[day_idx + 1] = [(lat, lng) for lng, lat in day_points]
+                estimated_days.add(day_idx + 1)
 
     total_spots = sum(len(day["spots"]) for day in itinerary)
     meal_count = sum((1 if day.get("lunch") else 0) + (1 if day.get("dinner") else 0) for day in itinerary)
@@ -665,6 +711,7 @@ else:
     with col_map:
         markers_json = json.dumps(all_markers, ensure_ascii=False)
         day_paths_json = json.dumps({k: [[lat, lng] for lat, lng in v] for k, v in day_paths.items()}, ensure_ascii=False)
+        estimated_days_json = json.dumps(list(estimated_days))
 
         selected = st.session_state.selected_item
         selected_json = "null"
@@ -678,6 +725,9 @@ else:
                 </div>'''
             for i in range(len(itinerary))
         )
+        estimated_note = ""
+        if estimated_days:
+            estimated_note = '''<div style="position:absolute; bottom:14px; left:14px; z-index:10; background:white; border-radius:10px; padding:7px 14px; box-shadow:0 4px 12px rgba(0,0,0,0.1); font-size:12px; color:#64748b; font-weight:600;">┈┈ 점선: 실제 도로 대신 추정 직선 경로</div>'''
 
         kakao_map_html = f"""
         <div style="position:relative;">
@@ -685,6 +735,7 @@ else:
             <div style="position:absolute; top:14px; right:14px; z-index:10; background:white; border-radius:12px; padding:8px 16px; box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; gap:16px;">
                 {legend_items}
             </div>
+            {estimated_note}
         </div>
         <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={KAKAO_JS_KEY}&autoload=false"></script>
         <script>
@@ -695,6 +746,7 @@ else:
 
             var markerData = {markers_json};
             var dayPaths = {day_paths_json};
+            var estimatedDays = {estimated_days_json};
             var bounds = new kakao.maps.LatLngBounds();
 
             for (var i = 0; i < markerData.length; i++) {{
@@ -709,8 +761,15 @@ else:
 
             for (var day in dayPaths) {{
                 var kakaoPath = dayPaths[day].map(function(p) {{ return new kakao.maps.LatLng(p[0], p[1]); }});
+                var isEstimated = estimatedDays.indexOf(parseInt(day)) !== -1;
                 if (kakaoPath.length > 1) {{
-                    new kakao.maps.Polyline({{ path: kakaoPath, strokeWeight: 4, strokeColor: markerData.find(m => m.day == day)?.color || '#0284c7', strokeOpacity: 0.85, strokeStyle: 'solid' }}).setMap(map);
+                    new kakao.maps.Polyline({{
+                        path: kakaoPath,
+                        strokeWeight: isEstimated ? 3 : 4,
+                        strokeColor: markerData.find(m => m.day == day)?.color || '#0284c7',
+                        strokeOpacity: isEstimated ? 0.55 : 0.85,
+                        strokeStyle: isEstimated ? 'shortdash' : 'solid'
+                    }}).setMap(map);
                 }}
             }}
 
