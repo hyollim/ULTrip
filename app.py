@@ -19,8 +19,12 @@ import sys
 from dotenv import load_dotenv
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
+
 from graph import build_graph
 from geo import haversine_km
+from route_info_view import render_route_info 
+from parse_route_intent import is_route_question
+from route import resolve_routing_points, get_car_route
 
 load_dotenv(override=True)
 KAKAO_JS_KEY = os.getenv("KAKAO_JS_KEY")
@@ -202,57 +206,101 @@ if st.session_state.stage == "initial":
         )
         query = st.chat_input("예: 2박 3일 여행 계획해줘")
         if query:
-            with st.spinner("여행 코스를 만드는 중..."):
-                run_query(query)
+            # 교통편 질문이면 코스 추천 파이프라인(run_query) 대신 새 화면으로 분기
+            if is_route_question(query):
+                st.session_state.stage = "route_info"
+            else:
+                with st.spinner("여행 코스를 만드는 중..."):
+                    run_query(query)
             st.rerun()
 
 # ==========================================================
 # 2단계: 계획 화면
 # ==========================================================
+elif st.session_state.stage == "route_info":
+    if st.button("← 처음으로 돌아가기"):
+        st.session_state.stage = "initial"
+        st.rerun()
+    render_route_info()
+
 else:
     itinerary = st.session_state.latest_itinerary
     day_routes = [build_day_route(day) for day in itinerary]
 
-    # 일자별 색상을 입힌 지도 마커 + 총 이동거리(일자 내에서만 누적, 날짜 넘어갈 땐 리셋)
+    # 일자별 색상을 입힌 지도 마커 + 총 이동거리
     all_markers = []
+    day_paths = {}  
+    walk_paths = []  # 차도 끝점 ↔ 실제 마커 점선용 좌표 리스트
     total_km = 0.0
-    JITTER_DEG = 0.0004  # 좌표가 겹치는 마커를 지도에서 살짝 벌려 보여주기 위한 반경(약 40m)
+    JITTER_DEG = 0.0004 
+
     for day_idx, route in enumerate(day_routes):
         color = DAY_COLORS[day_idx % len(DAY_COLORS)]
         prev = None
-        order = 1  # 날짜가 바뀌면 마커 번호도 1부터 다시 시작
-        seen_coords = {}  # 같은 날 안에서 좌표가 겹치는 마커를 감지 (예: 같은 주소로 지오코딩된 두 장소)
+        order = 1 
+        seen_coords = {}
+        day_km = 0.0
+        day_points = []
+        day_names = []
+        item_coords_list = []  # 당일 각 장소의 (원본lat, 원본lng, routing_lat, routing_lng,이름) 관리
+
         for item in route:
             if not has_coords(item):
                 continue
             meta = item["metadata"]
-            lat, lng = meta["latitude"], meta["longitude"]
+            lat, lng = float(meta["latitude"]), float(meta["longitude"])
+            
+            r_lat = meta.get("routing_latitude")
+            r_lng = meta.get("routing_longitude")
+            
+            has_routing = bool(r_lat and r_lng and str(r_lat).strip() != "" and str(r_lng).strip() != "")
+            route_lat = float(r_lat) if has_routing else lat
+            route_lng = float(r_lng) if has_routing else lng
 
+            day_points.append((route_lng, route_lat))
+            day_names.append(meta.get("name", "이름없음"))
+            item_coords_list.append((lat, lng, route_lat, route_lng, meta.get("name", "")))
+
+            # 지도 마커용 중복 좌표 보정(Jittering) 처리
             coord_key = (round(lat, 5), round(lng, 5))
             dup_index = seen_coords.get(coord_key, 0)
             seen_coords[coord_key] = dup_index + 1
-            if dup_index > 0:
-                # 겹치는 마커끼리 원형으로 살짝 퍼뜨림 (실제 좌표/거리 계산에는 영향 없음, 지도 표시 전용)
-                angle = dup_index * 2.4
-                marker_lat = lat + JITTER_DEG * math.cos(angle)
-                marker_lng = lng + JITTER_DEG * math.sin(angle)
-            else:
-                marker_lat, marker_lng = lat, lng
+            marker_lat = lat + JITTER_DEG * math.cos(dup_index * 2.4) if dup_index > 0 else lat
+            marker_lng = lng + JITTER_DEG * math.sin(dup_index * 2.4) if dup_index > 0 else lng
 
             all_markers.append({
                 "order": order, "day": day_idx + 1, "color": color,
                 "lat": marker_lat, "lng": marker_lng,
+                "real_lat": lat, "real_lng": lng
             })
             if prev is not None:
-                total_km += haversine_km(prev["lat"], prev["lng"], lat, lng)
+                day_km += haversine_km(prev["lat"], prev["lng"], lat, lng)
             prev = {"lat": lat, "lng": lng}
             order += 1
+
+        # 카카오모빌리티 API 호출
+        path, dist_m, _dur_s = get_car_route(tuple(day_points), day_names)
+        if path:
+            day_paths[day_idx + 1] = path
+            total_km += dist_m / 1000
+
+            # (방안 A) 라우팅 좌표(주차장)와 원본 마커 위치 간 거리가 있으면 점선(walk_paths) 추가
+            for real_lat, real_lng, route_lat, route_lng, spot_name in item_coords_list:
+                dist_m_walk = haversine_km(route_lat, route_lng, real_lat, real_lng) * 1000.0
+                # 라우팅 위치와 마커 위치 차이가 10m 이상 ~ 1km 이내일 때 보행 점선 생성
+                if 10.0 <= dist_m_walk <= 1000.0:
+                    walk_paths.append({
+                        "color": color,
+                        "path": [[route_lat, route_lng], [real_lat, real_lng]]
+                    })
+        else:
+            total_km += day_km
 
     total_spots = sum(len(day["spots"]) for day in itinerary)
     meal_count = sum((1 if day.get("lunch") else 0) + (1 if day.get("dinner") else 0) for day in itinerary)
     nights = max(len(itinerary) - 1, 0)
 
-    # 해시태그: 관광지 카테고리에서 추출 (중복 제거)
+    # 해시태그 추출
     hashtags = []
     for day in itinerary:
         for spot in day["spots"]:
@@ -266,7 +314,6 @@ else:
         for t in hashtags[:4]
     )
 
-    # 장소를 선택했을 때만 가운데 상세 패널을 위한 3번째 컬럼을 만듦 (전 버전 레이아웃 유지)
     show_detail = st.session_state.selected_item is not None
     if show_detail:
         col_left, col_detail, col_map = st.columns([1, 1.1, 2.1], gap="medium")
@@ -406,6 +453,12 @@ else:
     # ---------------- 오른쪽: 카카오맵 ----------------
     with col_map:
         markers_json = json.dumps(all_markers, ensure_ascii=False)
+        day_paths_json = json.dumps(
+            {k: [[lat, lng] for lat, lng in v] for k, v in day_paths.items()},
+            ensure_ascii=False,
+        )
+        walk_paths_json = json.dumps(walk_paths, ensure_ascii=False)
+
         selected = st.session_state.selected_item
         selected_json = "null"
         if selected is not None and has_coords(selected):
@@ -414,8 +467,6 @@ else:
                 "lng": selected["metadata"]["longitude"],
             })
 
-        # 지도 우측 상단에 표시할 일자별 색상 범례 (실제 사용된 일수만큼만 생성,
-        # DAY_COLORS를 그대로 재사용해서 마커/폴리라인 색상과 항상 일치하도록 함)
         legend_items = "".join(
             f"""<div style="display:flex; align-items:center; gap:6px;">
                     <span style="width:10px; height:10px; border-radius:50%;
@@ -447,38 +498,50 @@ else:
             var map = new kakao.maps.Map(container, options);
 
             var markerData = {markers_json};
+            var dayPaths = {day_paths_json};
+            var walkPaths = {walk_paths_json};
             var bounds = new kakao.maps.LatLngBounds();
-            var linesByDay = {{}};
 
+            // 1. 마커 오버레이 생성
             for (var i = 0; i < markerData.length; i++) {{
                 var m = markerData[i];
                 var position = new kakao.maps.LatLng(m.lat, m.lng);
                 bounds.extend(position);
-
-                if (!linesByDay[m.day]) linesByDay[m.day] = {{ color: m.color, path: [] }};
-                linesByDay[m.day].path.push(position);
 
                 var badgeHtml = '<div style="background:' + m.color + ';color:white;border-radius:50%;' +
                     'width:30px;height:30px;line-height:30px;text-align:center;' +
                     'font-size:14px;font-weight:700;border:2.5px solid white;' +
                     'box-shadow:0 1px 4px rgba(0,0,0,0.35);">' + m.order + '</div>';
 
-                var overlay = new kakao.maps.CustomOverlay({{
+                new kakao.maps.CustomOverlay({{
                     position: position, content: badgeHtml,
                     yAnchor: 0.5, xAnchor: 0.5, zIndex: 2
-                }});
-                overlay.setMap(map);
+                }}).setMap(map);
             }}
 
-            for (var day in linesByDay) {{
-                var line = linesByDay[day];
-                if (line.path.length > 1) {{
-                    var polyline = new kakao.maps.Polyline({{
-                        path: line.path, strokeWeight: 3.5, strokeColor: line.color,
+            // 2. 차량 경로 (실선)
+            for (var day in dayPaths) {{
+                var kakaoPath = dayPaths[day].map(function(p) {{ return new kakao.maps.LatLng(p[0], p[1]); }});
+                if (kakaoPath.length > 1) {{
+                    new kakao.maps.Polyline({{
+                        path: kakaoPath, strokeWeight: 3.5,
+                        strokeColor: markerData.find(m => m.day == day)?.color || '#3f8efc',
                         strokeOpacity: 0.85, strokeStyle: 'solid'
-                    }});
-                    polyline.setMap(map);
+                    }}).setMap(map);
                 }}
+            }}
+
+            // 3. 차도 끝점 ~ 마커 보행 구간 (점선)
+            for (var w = 0; w < walkPaths.length; w++) {{
+                var wp = walkPaths[w];
+                var dashKakaoPath = wp.path.map(function(p) {{ return new kakao.maps.LatLng(p[0], p[1]); }});
+                new kakao.maps.Polyline({{
+                    path: dashKakaoPath,
+                    strokeWeight: 3,
+                    strokeColor: wp.color,
+                    strokeOpacity: 0.8,
+                    strokeStyle: 'dash'
+                }}).setMap(map);
             }}
 
             var selected = {selected_json};
