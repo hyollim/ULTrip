@@ -39,7 +39,9 @@ COLLECTION_TEMPLATES = {
         "type_name": "관광지",  # 장소 속성
         "type_field": "category",   # 세부 속성
         "extra_fields": ["admission_fee", "operating_hours", "notes"],  # 의미 검색에 도움되는 정보. 자연어 문장으로 조합되어 임베딩됨
-        "metadata_fields": ["category", "address", "admission_fee", "operating_hours", "notes", "search_rank", "vehicle_accessible", "routing_latitude", "routing_longitude"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링, UI 상세 표시 등으로 사용)
+        "metadata_fields": ["category", "address", "admission_fee", "operating_hours", 
+                            "notes", "search_rank", "vehicle_accessible", "routing_latitude", 
+                            "routing_longitude", "media"],    # 벡터화하지는 않지만 검색 결과와 함께 가져가는 정보 (필터링, UI 상세 표시 등으로 사용)
         # name/latitude/longitude는 upload_to_chroma에서 항상 포함됨
     },
 
@@ -47,7 +49,7 @@ COLLECTION_TEMPLATES = {
         "type_name": "음식점",
         "type_field": "food_category", # 260727) 현재 null -> 문장에선 미분류로 대체
         "extra_fields": ["signature_menu", "price_range", "operating_hours"],
-        "metadata_fields": ["food_category", "address", "signature_menu", "price_range", "operating_hours"],
+        "metadata_fields": ["food_category", "address", "signature_menu", "price_range", "operating_hours", "media"],
     }
 }
 

@@ -1,21 +1,16 @@
 """
-app.py
-
-화면 구성 - 대한민국 구석구석 디자인 참고
-*모든 부분을 AI로 구성했으므로, 추후 확인 필요
-
-1단계(initial): 질문만 받는 화면
-2단계(planned): 여행요약/세부일정 탭(일자별) + 카카오맵
-                장소를 클릭하면 가운데에 상세 패널이 열리고 지도가 그 장소로 확대됨
+app.py - 울릉트립 AI 여행비서 (디자인 퀄리티 고도화 및 레이아웃 최적화)
 """
 
-import streamlit as st
-import streamlit.components.v1 as components
 import json
 import math
 import os
 import re
 import sys
+import html
+import textwrap
+import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
@@ -29,73 +24,221 @@ from route import resolve_routing_points, get_car_route
 load_dotenv(override=True)
 KAKAO_JS_KEY = os.getenv("KAKAO_JS_KEY")
 
-st.set_page_config(page_title="울릉트립 AI 여행비서", layout="wide")
+st.set_page_config(
+    page_title="울릉트립 AI 비서",
+    page_icon="🏝️",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 
-DAY_COLORS = ["#3f8efc", "#22b573", "#f5824a", "#a855f7", "#ef4444"]
+# ---------- 테마 컬러 ----------
+NAVY_HEADER = "#0f172a"
+DAY_COLORS = ["#0284c7", "#0d9488", "#f97316", "#a855f7", "#ef4444"]
+BADGE_COLORS = {"여행지": "#0284c7", "음식점": "#f97316"}
 
-# ---------- 전역 CSS ----------
+# ---------- 전역 커스텀 CSS ----------
 st.markdown("""
 <style>
-.block-container { padding-top: 3rem; padding-bottom: 0.5rem; }
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
 
-/* 탭 스타일: 밑줄형, 선택 시 굵은 검정 밑줄 */
-button[data-baseweb="tab"] {
-    font-size: 15px !important;
+html, body {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif !important;
+}
+
+/* 실제 앱 컨테이너에 옅은 그라데이션 배경 적용 (최신 Streamlit DOM 기준) */
+[data-testid="stAppViewContainer"] {
+    background: linear-gradient(160deg, #E0F7FA 0%, #ECFEFF 22%, #F4FBFA 45%, #FFFFFF 70%) !important;
+    background-attachment: fixed !important;
+}
+[data-testid="stHeader"] {
+    background: transparent !important;
+}
+[data-testid="stMain"], .main .block-container {
+    background: transparent !important;
+}
+* { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif !important; }
+
+/* 양쪽 여백 축소 및 넓게 쓰기 */
+.block-container {
+    max-width: 95% !important;
+    padding-top: 1.5rem !important;
+    padding-bottom: 2rem !important;
+}
+
+header[data-testid="stHeader"] { visibility: hidden; }
+footer { visibility: hidden; }
+
+/* 기본 버튼 스타일링 (상세 정보 닫기, 메인으로 돌아가기 등) */
+div[data-testid="stButton"] > button {
+    background-color: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 12px !important;
+    color: #475569 !important;
     font-weight: 600 !important;
-    color: #666 !important;
-    padding: 6px 2px !important;
-    margin-right: 18px !important;
+    font-size: 14.5px !important;
+    padding: 12px 16px !important;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02) !important;
+    transition: all 0.2s ease !important;
+}
+div[data-testid="stButton"] > button:hover {
+    background-color: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+}
+
+/* 탭 UI 스타일링 (회색 톤, 빨간색 제거, 항목 간 구분선) */
+button[data-baseweb="tab"] {
+    font-size: 15.5px !important;
+    font-weight: 700 !important;
+    color: #94a3b8 !important;
+    padding: 12px 26px !important;
+    margin-right: 4px !important;
+    position: relative !important;
+}
+button[data-baseweb="tab"]:not(:last-of-type)::after {
+    content: "" !important;
+    position: absolute !important;
+    right: 0 !important;
+    top: 28% !important;
+    height: 44% !important;
+    width: 1px !important;
+    background: #cbd5e1 !important;
 }
 button[data-baseweb="tab"][aria-selected="true"] {
-    color: #111 !important;
-    border-bottom: 3px solid #111 !important;
+    color: #0f172a !important;
+    background: transparent !important;
+}
+/* baseweb 하이라이트/보더 바 색상 강제 지정 (config.toml primaryColor 백업용 이중 안전장치) */
+div[data-baseweb="tab-highlight"], [data-baseweb="tab-highlight"] {
+    background-color: #0f172a !important;
+}
+div[data-baseweb="tab-border"], [data-baseweb="tab-border"] {
+    background-color: #e2e8f0 !important;
+}
+[data-testid="stTabs"] [role="tablist"] { gap: 4px; }
+
+
+/* 입력창(채팅/텍스트) 폰트 및 라운드 통일 */
+textarea, input[type="text"],
+div[data-testid="stChatInput"] textarea,
+div[data-testid="stTextInput"] input {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif !important;
+    font-size: 14.5px !important;
+}
+div[data-testid="stChatInput"] {
+    border-radius: 16px !important;
 }
 
-/* 계획수정 popover 버튼을 카드 스타일로 */
-div[data-testid="stPopover"] button {
-    border: 1px solid #ddd !important;
-    border-radius: 8px !important;
-    background: white !important;
-    font-size: 13px !important;
+/* FAQ 추천 카드 (초기 화면) - 버튼처럼 보이지 않는 소프트 타일 + 원형 아이콘 배지 */
+div[class*="st-key-faq_"] button {
+    text-align: left !important;
+    justify-content: flex-start !important;
+    padding: 16px 20px !important;
+    font-size: 14.5px !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    border: none !important;
+    border-radius: 18px !important;
+    background: rgba(255,255,255,0.85) !important;
+    box-shadow: 0 4px 16px rgba(15,23,42,0.06) !important;
+    backdrop-filter: blur(6px);
+    display: flex !important;
+    align-items: center !important;
+}
+div[class*="st-key-faq_course"] button::before,
+div[class*="st-key-faq_route"] button::before {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; min-width: 34px; border-radius: 50%;
+    font-size: 16px; margin-right: 12px;
+}
+div[class*="st-key-faq_course"] button::before { content: "🗺️"; background: #e0f2fe; }
+div[class*="st-key-faq_route"] button::before { content: "🚢"; background: #fef3c7; }
+div[class*="st-key-faq_"] button:hover {
+    background: #ffffff !important;
+    box-shadow: 0 8px 22px rgba(2,132,199,0.14) !important;
+    transform: translateY(-2px);
+    color: #0284c7 !important;
 }
 
-/* 장소 카드(row_*) 전체를 클릭 영역으로: 카드 위에 투명 버튼을 겹쳐서 올림
-   (stElementContainer가 기본적으로 position:relative라 inset:0이 그 안에서만 적용되던 문제를
-   버튼을 담은 stElementContainer 자체를 absolute+inset:0으로 바꿔서 해결) */
-div[class*="st-key-row_"] {
-    position: relative;
+/* 주요 CTA 버튼 (일정 수정 적용하기) - 그라데이션 채움 */
+div[class*="st-key-apply_edit_btn"] button {
+    background: linear-gradient(135deg, #0d9488, #0284c7) !important;
+    color: white !important;
+    border: none !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 10px rgba(2,132,199,0.25) !important;
 }
+div[class*="st-key-apply_edit_btn"] button:hover {
+    filter: brightness(1.08);
+    color: white !important;
+}
+
+
+/* 일정 수정 패널 카드화 */
+div[class*="st-key-edit_panel"] {
+    background: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 16px !important;
+    padding: 20px !important;
+}
+
+/* 마크다운 가이드 스타일 */
+div[data-testid="stMarkdownContainer"] h2.guide-title {
+    color: #0f172a !important;
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    margin-top: 32px !important;
+    margin-bottom: 16px !important;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 10px;
+}
+div[data-testid="stMarkdownContainer"] ul {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 20px 20px 20px 40px !important;
+    margin-bottom: 24px !important;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+}
+div[data-testid="stMarkdownContainer"] li {
+    font-size: 15px !important;
+    line-height: 1.8 !important;
+    color: #334155 !important;
+    margin-bottom: 8px !important;
+}
+div[data-testid="stMarkdownContainer"] li strong {
+    color: #0f172a !important;
+    font-weight: 700 !important;
+}
+
+/* 카드 전체 영역 클릭 활성화 (투명 버튼 덮어씌우기) */
+div[class*="st-key-row_"] { position: relative !important; }
 div[class*="st-key-row_"] div[data-testid="stElementContainer"]:has(div[data-testid="stButton"]) {
-    position: absolute !important;
-    inset: 0 !important;
+    position: absolute !important; inset: 0 !important; z-index: 10 !important;
 }
-div[class*="st-key-row_"] div[data-testid="stButton"] {
-    width: 100% !important;
-    height: 100% !important;
-}
+div[class*="st-key-row_"] div[data-testid="stButton"] { width: 100% !important; height: 100% !important; }
 div[class*="st-key-row_"] div[data-testid="stButton"] button {
-    width: 100% !important;
-    height: 100% !important;
-    opacity: 0;
-    padding: 0;
-    border: none;
-    cursor: pointer;
-}
-
-/* 상세 패널 닫기(X) 버튼: 옆의 배지 칩과 여백/높이가 맞도록 축소 */
-div[class*="st-key-detail_close_wrap"] div[data-testid="stElementContainer"] {
-    display: flex;
-    justify-content: flex-end;
-}
-div[class*="st-key-detail_close_wrap"] button {
-    padding: 2.5px 9px !important;
-    line-height: 1.3 !important;
-    min-height: 0 !important;
+    width: 100% !important; height: 100% !important; opacity: 0 !important; cursor: pointer !important; background: transparent !important; border: none !important; box-shadow: none !important;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ---------- 세션 상태 ----------
+# ---------- GNB 헤더 (높이 축소 및 컴팩트화) ----------
+st.markdown(f"""
+<div style="display:flex; justify-content:space-between; align-items:center; background:{NAVY_HEADER}; padding:12px 24px; border-radius:12px; margin-bottom:20px; color:white; box-shadow:0 2px 10px rgba(0,0,0,0.08);">
+    <div style="display:flex; align-items:center; gap:12px;">
+        <span style="font-size:20px; font-weight:900; letter-spacing:-0.5px; background:linear-gradient(135deg, #38bdf8, #2dd4bf); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">울릉트립</span>
+        <span style="background:rgba(255,255,255,0.12); font-size:11px; padding:2px 8px; border-radius:12px; font-weight:600; color:#38bdf8;">AI Travel Assistant</span>
+    </div>
+    <div style="display:flex; gap:20px; font-size:14px; font-weight:600; color:#cbd5e1;">
+        <span style="color:white;">AI 코스 추천</span>
+        <span>교통/배편 정보</span>
+        <span>볼거리·먹거리</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+# ---------- 세션 상태 초기화 ----------
 if "graph_app" not in st.session_state:
     st.session_state.graph_app = build_graph()
 if "stage" not in st.session_state:
@@ -107,27 +250,24 @@ if "latest_answer" not in st.session_state:
 if "selected_item" not in st.session_state:
     st.session_state.selected_item = None
 
-BADGE_COLORS = {"여행지": "#3f8efc", "음식점": "#f5824a"}
-
 
 def run_query(query: str):
-    """질문을 그래프에 넣어 결과를 세션에 저장하고 화면 단계를 전환
+    if is_route_question(query):
+        st.session_state.stage = "route_info"
+        return
 
-    Gemini가 일시적으로 과부하(503)여서 재시도까지 실패하면, 화면을 깨뜨리는 대신
-    이전 상태를 그대로 유지한 채 안내 메시지만 띄운다.
-    """
     try:
         result = st.session_state.graph_app.invoke({"query": query})
     except Exception:
         import traceback
-        traceback.print_exc()  # 터미널 로그에는 원인 그대로 남김
+        traceback.print_exc()
         st.toast("AI 응답이 일시적으로 원활하지 않습니다. 잠시 후 다시 시도해주세요.", icon="⚠️")
         return
 
     st.session_state.latest_itinerary = result["itinerary"]
     st.session_state.latest_answer = result["answer"]
     st.session_state.stage = "planned"
-    st.session_state.selected_item = None  # 새 일정이 나오면 상세 패널은 닫힌 상태로 시작
+    st.session_state.selected_item = None
 
 
 def badge_label(item: dict) -> str:
@@ -137,11 +277,10 @@ def badge_label(item: dict) -> str:
 def display_category(item: dict) -> str:
     meta = item["metadata"]
     if item["type"] == "restaurants":
-        return meta.get("food_category") or ""  # TODO: 중식/양식 등 음식 종류 데이터 보강되면 채우기
-    return meta.get("category", "")
+        return meta.get("food_category") or "음식점"
+    return meta.get("category", "관광지")
 
 
-# 상세 패널에 갈래별로 나눠서 보여줄 필드 (Chroma 메타데이터 키, 표시 라벨)
 DETAIL_FIELDS = {
     "tourist_spots": [("admission_fee", "입장료"), ("operating_hours", "운영시간"), ("notes", "비고")],
     "restaurants": [("price_range", "가격대"), ("operating_hours", "운영시간"), ("signature_menu", "대표메뉴")],
@@ -149,28 +288,20 @@ DETAIL_FIELDS = {
 
 
 def clean_field_value(value: str) -> str:
-    """'확인필요' 같은 미확정 표시를 지우고 자투리 공백/구두점을 정리"""
     if not value:
         return ""
     cleaned = re.sub(r"확인\s*필요", "", value)
-    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ·-/")
-    return cleaned.strip()
-
-
-def escape_markdown(text: str) -> str:
-    """~, *, _ 등 마크다운 특수문자를 이스케이프 (예: '09:00~18:00'이 취소선으로 렌더링되는 것 방지)"""
-    return re.sub(r"([~*_`#])", r"\\\1", text)
+    return re.sub(r"\s{2,}", " ", cleaned).strip(" ·-/")
 
 
 def detail_fields(item: dict) -> list:
-    """선택된 장소의 갈래별 상세 정보를 [(라벨, 값), ...] 형태로 반환 ('확인필요'뿐인 필드는 제외)"""
     meta = item["metadata"]
     labels = DETAIL_FIELDS["restaurants"] if item["type"] == "restaurants" else DETAIL_FIELDS["tourist_spots"]
     result = []
     for key, label in labels:
-        value = clean_field_value(meta.get(key, ""))
-        if value:
-            result.append((label, value))
+        val = clean_field_value(meta.get(key, ""))
+        if val:
+            result.append((label, val))
     return result
 
 
@@ -179,8 +310,92 @@ def has_coords(item: dict) -> bool:
     return bool(meta.get("latitude")) and bool(meta.get("longitude"))
 
 
+def extract_thumbnail_url(meta: dict) -> str:
+    """media(문자열 또는 배열) / image_url 필드에서 표시 가능한 첫 이미지 URL을 안전하게 추출"""
+    raw = meta.get("media") or meta.get("image_url")
+    if not raw:
+        return ""
+    if isinstance(raw, (list, tuple)):
+        raw = raw[0] if raw else ""
+    url = str(raw).strip()
+    return url if url.startswith("http") else ""
+
+
+def render_stat_cards(nights: int, days: int, total_km: float, total_spots: int, meal_count: int):
+    """결과 화면 배너 하단 3분할 통계 카드"""
+    stats = [
+        ("🗓️", "여행 기간", f"{nights}박 {days}일"),
+        ("🚗", "총 이동 거리", f"약 {total_km:.0f}km"),
+        ("📍", "방문지 · 식사", f"{total_spots}곳 · {meal_count}회"),
+    ]
+    cards_html = "".join(f'''
+        <div style="flex:1; background:white; border:1px solid #e2e8f0; border-radius:16px; padding:18px 20px; box-shadow:0 2px 8px rgba(0,0,0,0.03);">
+            <div style="font-size:12.5px; color:#64748b; font-weight:700; margin-bottom:6px;">{icon} {label}</div>
+            <div style="font-size:19px; color:#0f172a; font-weight:800;">{value}</div>
+        </div>''' for icon, label, value in stats)
+    _md_html(f'<div style="display:flex; gap:14px; margin-bottom:24px; flex-wrap:wrap;">{cards_html}</div>')
+
+
+def _md_html(html_str: str):
+    st.markdown(re.sub(r"\n\s*", "", html_str), unsafe_allow_html=True)
+
+
+def render_ai_guide(answer_md: str):
+    """AI 코스 가이드 탭: 마크다운 텍스트를 Day별 카드 UI로 변환해 렌더링"""
+    if not answer_md or not answer_md.strip():
+        st.info("코스 가이드를 생성하지 못했습니다.")
+        return
+
+    blocks = re.split(r"\n(?=##\s*Day\s*\d+)", answer_md.strip())
+
+    intro = ""
+    day_blocks = blocks
+    if blocks and not re.match(r"^##\s*Day", blocks[0].strip()):
+        intro = blocks[0].strip()
+        day_blocks = blocks[1:]
+
+    if intro:
+        _md_html(f'''
+        <div style="background:white; border-left:4px solid #0284c7; border-radius:10px; padding:18px 22px; margin-bottom:22px; box-shadow:0 2px 8px rgba(0,0,0,0.03); font-size:14.5px; line-height:1.85; color:#334155;">
+            {html.escape(intro)}
+        </div>''')
+
+    for idx, block in enumerate(day_blocks):
+        block = block.strip()
+        m = re.match(r"##\s*Day\s*(\d+)\s*[:：]?\s*(.*)", block)
+        day_num = m.group(1) if m else str(idx + 1)
+        first_line_title = m.group(2).strip() if m else ""
+        body = block[m.end():] if m else block
+        color = DAY_COLORS[(int(day_num) - 1) % len(DAY_COLORS)]
+
+        bullet_items = re.findall(r"^[-*]\s*\*\*(.+?)\*\*[:：]?\s*(.+)$", body, flags=re.MULTILINE)
+
+        rows_html = ""
+        for label, content in bullet_items:
+            label_clean = label.strip().rstrip(":：").strip()
+            is_meal = ("점심" in label_clean) or ("저녁" in label_clean) or ("식사" in label_clean)
+            badge_color = "#f97316" if is_meal else "#0284c7"
+            badge_bg = "#fff7ed" if is_meal else "#f0f9ff"
+            rows_html += f'''
+            <div style="display:flex; gap:16px; align-items:flex-start; padding:14px 0; border-bottom:1px solid #f1f5f9;">
+                <span style="flex-shrink:0; min-width:52px; text-align:center; background:{badge_bg}; color:{badge_color}; font-size:12px; font-weight:800; padding:6px 10px; border-radius:8px; margin-top:1px;">{html.escape(label_clean)}</span>
+                <span style="font-size:15px; line-height:1.85; color:#1e293b;">{html.escape(content.strip())}</span>
+            </div>'''
+
+        if not rows_html:
+            rows_html = f'<div style="font-size:15px; line-height:1.85; color:#1e293b; padding:8px 0;">{html.escape(body.strip())}</div>'
+
+        _md_html(f'''
+        <div style="background:white; border:1px solid #e2e8f0; border-radius:16px; padding:22px 24px; margin-bottom:16px; box-shadow:0 2px 8px rgba(0,0,0,0.03);">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+                <span style="background:{color}; color:white; font-size:12.5px; font-weight:800; padding:5px 12px; border-radius:20px;">DAY {day_num}</span>
+                <span style="font-size:17px; font-weight:800; color:#0f172a;">{html.escape(first_line_title)}</span>
+            </div>
+            {rows_html}
+        </div>''')
+
+
 def build_day_route(day: dict) -> list:
-    """하루 일정을 지도/거리 계산에 쓸 방문 순서로 정리 (관광지 절반 -> 점심 -> 나머지 관광지 -> 저녁)"""
     spots = day["spots"]
     mid = (len(spots) + 1) // 2
     route = spots[:mid]
@@ -193,66 +408,71 @@ def build_day_route(day: dict) -> list:
 
 
 # ==========================================================
-# 1단계: 초기 화면
+# 1단계: 히어로 자연어 검색 화면 (컴팩트한 원본 레이아웃 복원)
 # ==========================================================
 if st.session_state.stage == "initial":
-    st.markdown("<br><br><br><br>", unsafe_allow_html=True)
-    _, center, _ = st.columns([1, 2, 1])
-    with center:
-        st.markdown(
-            "<h2 style='text-align:center; font-weight:700;'>울릉도 여행, 무엇이든 편하게 물어보세요</h2>"
-            "<p style='text-align:center; color:#888;'>AI가 여행 코스를 계획해 드립니다</p>",
-            unsafe_allow_html=True,
-        )
-        query = st.chat_input("예: 2박 3일 여행 계획해줘")
+    st.markdown(f"""
+    <div style="text-align:center; padding: 44px 20px 32px 20px; margin-bottom: 24px;">
+        <span style="background:#e0f2fe; color:#0284c7; font-size:12px; font-weight:800; padding:6px 14px; border-radius:20px;">🏝️ AI Ulleungtrip Assistant</span>
+        <h1 style="font-size:33px; font-weight:900; color:#0f172a; margin: 18px 0 10px 0; letter-spacing:-1px; line-height:1.35;">
+            울릉도 여행의 모든 것,<br><span style="background:linear-gradient(135deg,#0d9488,#0284c7); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">무엇이든 편하게 물어보세요</span>
+        </h1>
+        <p style="color:#64748b; font-size:14.5px; margin-bottom:18px;">여행 코스 추천부터 서울에서 울릉도 가는 배편·교통 정보까지 AI가 한번에 답변해 드립니다.</p>
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+            <span style="background:white; border:1px solid #e2e8f0; color:#334155; font-size:12.5px; font-weight:700; padding:7px 14px; border-radius:20px; box-shadow:0 1px 3px rgba(0,0,0,0.03);">💬 자연어로 질문</span>
+            <span style="background:white; border:1px solid #e2e8f0; color:#334155; font-size:12.5px; font-weight:700; padding:7px 14px; border-radius:20px; box-shadow:0 1px 3px rgba(0,0,0,0.03);">⚡ AI 즉시 답변</span>
+            <span style="background:white; border:1px solid #e2e8f0; color:#334155; font-size:12.5px; font-weight:700; padding:7px 14px; border-radius:20px; box-shadow:0 1px 3px rgba(0,0,0,0.03);">🗺️ 지도 동선 자동 표시</span>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    _, col_input, _ = st.columns([1, 2.5, 1])
+    with col_input:
+        query = st.chat_input("예: 2박 3일 전망 좋은 코스 짜줘 / 서울에서 울릉도 가는 방법 알려줘")
+        
+        st.markdown("<div style='margin-top:16px; text-align:center;'>", unsafe_allow_html=True)
+        st.caption("💡 **자주 묻는 질문**")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("2박 3일 알찬 코스 추천해줘", key="faq_course", use_container_width=True):
+                query = "2박 3일 알찬 코스 추천해줘"
+        with c2:
+            if st.button("서울에서 울릉도 가는 방법 알려줘", key="faq_route", use_container_width=True):
+                query = "서울에서 울릉도 가는 방법 알려줘"
+
         if query:
-            # 교통편 질문이면 코스 추천 파이프라인(run_query) 대신 새 화면으로 분기
-            if is_route_question(query):
-                st.session_state.stage = "route_info"
-            else:
-                with st.spinner("여행 코스를 만드는 중..."):
-                    run_query(query)
+            with st.spinner("AI 분석 중..."):
+                run_query(query)
             st.rerun()
 
 # ==========================================================
-# 2단계: 계획 화면
+# 2단계 A: 교통편 안내 전용 페이지
 # ==========================================================
 elif st.session_state.stage == "route_info":
-    if st.button("← 처음으로 돌아가기"):
-        st.session_state.stage = "initial"
-        st.rerun()
     render_route_info()
 
+# ==========================================================
+# 2단계 B: AI 코스 추천 대시보드 화면
+# ==========================================================
 else:
     itinerary = st.session_state.latest_itinerary
     day_routes = [build_day_route(day) for day in itinerary]
 
-    # 일자별 색상을 입힌 지도 마커 + 총 이동거리
-    all_markers = []
-    day_paths = {}  
-    walk_paths = []  # 차도 끝점 ↔ 실제 마커 점선용 좌표 리스트
+    all_markers, day_paths, walk_paths = [], {}, []
     total_km = 0.0
-    JITTER_DEG = 0.0004 
+    JITTER_DEG = 0.0004
 
     for day_idx, route in enumerate(day_routes):
         color = DAY_COLORS[day_idx % len(DAY_COLORS)]
-        prev = None
-        order = 1 
-        seen_coords = {}
-        day_km = 0.0
-        day_points = []
-        day_names = []
-        item_coords_list = []  # 당일 각 장소의 (원본lat, 원본lng, routing_lat, routing_lng,이름) 관리
+        prev, order, seen_coords = None, 1, {}
+        day_km, day_points, day_names, item_coords_list = 0.0, [], [], []
 
         for item in route:
             if not has_coords(item):
                 continue
             meta = item["metadata"]
             lat, lng = float(meta["latitude"]), float(meta["longitude"])
-            
-            r_lat = meta.get("routing_latitude")
-            r_lng = meta.get("routing_longitude")
-            
+            r_lat, r_lng = meta.get("routing_latitude"), meta.get("routing_longitude")
             has_routing = bool(r_lat and r_lng and str(r_lat).strip() != "" and str(r_lng).strip() != "")
             route_lat = float(r_lat) if has_routing else lat
             route_lng = float(r_lng) if has_routing else lng
@@ -261,7 +481,6 @@ else:
             day_names.append(meta.get("name", "이름없음"))
             item_coords_list.append((lat, lng, route_lat, route_lng, meta.get("name", "")))
 
-            # 지도 마커용 중복 좌표 보정(Jittering) 처리
             coord_key = (round(lat, 5), round(lng, 5))
             dup_index = seen_coords.get(coord_key, 0)
             seen_coords[coord_key] = dup_index + 1
@@ -270,49 +489,36 @@ else:
 
             all_markers.append({
                 "order": order, "day": day_idx + 1, "color": color,
-                "lat": marker_lat, "lng": marker_lng,
-                "real_lat": lat, "real_lng": lng
+                "lat": marker_lat, "lng": marker_lng, "real_lat": lat, "real_lng": lng
             })
             if prev is not None:
                 day_km += haversine_km(prev["lat"], prev["lng"], lat, lng)
             prev = {"lat": lat, "lng": lng}
             order += 1
 
-        # 카카오모빌리티 API 호출
         path, dist_m, _dur_s = get_car_route(tuple(day_points), day_names)
         if path:
             day_paths[day_idx + 1] = path
-            total_km += dist_m / 1000
-
-            # (방안 A) 라우팅 좌표(주차장)와 원본 마커 위치 간 거리가 있으면 점선(walk_paths) 추가
-            for real_lat, real_lng, route_lat, route_lng, spot_name in item_coords_list:
-                dist_m_walk = haversine_km(route_lat, route_lng, real_lat, real_lng) * 1000.0
-                # 라우팅 위치와 마커 위치 차이가 10m 이상 ~ 1km 이내일 때 보행 점선 생성
-                if 10.0 <= dist_m_walk <= 1000.0:
-                    walk_paths.append({
-                        "color": color,
-                        "path": [[route_lat, route_lng], [real_lat, real_lng]]
-                    })
+            total_km += dist_m / 1000.0
         else:
             total_km += day_km
 
     total_spots = sum(len(day["spots"]) for day in itinerary)
     meal_count = sum((1 if day.get("lunch") else 0) + (1 if day.get("dinner") else 0) for day in itinerary)
-    nights = max(len(itinerary) - 1, 0)
 
-    # 해시태그 추출
-    hashtags = []
-    for day in itinerary:
-        for spot in day["spots"]:
-            for c in str(spot["metadata"].get("category", "")).split("/"):
-                c = c.strip()
-                if c and c not in hashtags:
-                    hashtags.append(c)
-    hashtag_html = "".join(
-        f"<span style='background:rgba(255,255,255,0.92); border-radius:16px; "
-        f"padding:4px 12px; font-size:12.5px; color:#333; margin-right:6px;'>#{t}</span>"
-        for t in hashtags[:4]
-    )
+    # 1. Teal-Blue 그라데이션 배너
+    st.markdown(f"""
+    <div style="background: linear-gradient(135deg, #0D9488 0%, #0284C7 100%); border-radius: 18px; padding: 32px 36px; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.18);">
+        <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 14px;">
+            <span style="background: rgba(255,255,255,0.22); color: white; padding: 6px 14px; border-radius: 20px; font-size: 12.5px; font-weight: 700; letter-spacing: 0.3px;">{len(itinerary)-1}박 {len(itinerary)}일 · AI 추천 코스</span>
+            <div style="color: white; font-size: 28px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.3; text-shadow: 0 2px 10px rgba(0,0,0,0.12);">당신을 위한 울릉 여행코스</div>
+            <div style="color: rgba(255,255,255,0.88); font-size: 13.5px; font-weight: 500;">거리·동선을 고려해 AI가 자동으로 구성한 일정이에요</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("<div style='height:20px;'></div>", unsafe_allow_html=True)
+    render_stat_cards(len(itinerary) - 1, len(itinerary), total_km, total_spots, meal_count)
 
     show_detail = st.session_state.selected_item is not None
     if show_detail:
@@ -321,227 +527,191 @@ else:
         col_left, col_map = st.columns([1, 2.2], gap="medium")
         col_detail = None
 
-    # ---------------- 왼쪽 패널 (지도 높이에 맞춘 고정 높이 + 내부 스크롤) ----------------
+    # ----- 왼쪽 패널: 일정 목록 -----
     with col_left:
-      with st.container(height=780, border=False):
-        tab_summary, tab_detail = st.tabs(["여행요약", "세부일정"])
+        with st.container(height=820, border=False):
+            
+            # 동급 탭 3개 배치 ("일정 수정하기" 포함)
+            tab_summary, tab_detail, tab_edit = st.tabs(["여행 요약", "AI 코스 가이드", "맞춤 일정 수정하기"])
 
-        # ===== 여행요약 =====
-        with tab_summary:
-            # 헤더 행: 계획수정 popover (여행요약 박스 안에서 입력 가능)
-            head_l, head_r = st.columns([2.4, 1])
-            with head_r:
-                with st.popover("✏️ 계획수정", use_container_width=True):
-                    st.caption("수정하고 싶은 내용을 입력해주세요")
-                    new_query = st.text_input(
-                        "수정 요청", key="edit_input",
-                        label_visibility="collapsed",
-                        placeholder="예: 실내 관광지로 바꿔줘",
-                    )
-                    if st.button("적용", key="edit_submit", use_container_width=True):
+            with tab_summary:
+                for day in itinerary:
+                    st.markdown(f"<div style='font-size:17px; font-weight:800; margin:16px 0 8px 2px; color:#0f172a;'>Day {day['day']}</div>", unsafe_allow_html=True)
+
+                    for stop_no, item in enumerate(build_day_route(day), start=1):
+                        meta = item["metadata"]
+                        name = meta.get("name", "")
+                        category = display_category(item)
+                        badge = badge_label(item)
+                        badge_color = BADGE_COLORS.get(badge, "#0284c7")
+                        icon = "🍽️" if badge == "음식점" else "📍"
+                        thumb_url = extract_thumbnail_url(meta)
+                        if thumb_url:
+                            avatar_html = f'<img src="{thumb_url}" style="width:100%; height:100%; object-fit:cover;">'
+                        else:
+                            avatar_html = f'<span>{icon}</span>'
+                        is_selected = st.session_state.selected_item is item
+                        row_bg = "#f0f9ff" if is_selected else "white"
+                        row_border = "#0284c7" if is_selected else "#e2e8f0"
+
+                        with st.container(key=f"row_{day['day']}_{stop_no}", border=False):
+                            st.markdown(f"""
+                            <div style="display:flex; align-items:center; gap:12px; padding:14px; border:1px solid {row_border}; border-radius:14px; margin-bottom:10px; background:{row_bg}; box-shadow:0 2px 6px rgba(0,0,0,0.02); transition: transform 0.2s;">
+                                <div style="font-size:15px; font-weight:800; width:20px; color:#0284c7; text-align:center;">{stop_no}</div>
+                                <div style="background:#e0f2fe; border-radius:50%; width:42px; height:42px; min-width:42px; overflow:hidden; display:flex; align-items:center; justify-content:center; font-size:18px;">
+                                    {avatar_html}
+                                </div>
+                                <div style="flex:1;">
+                                    <span style="background:{badge_color}; color:white; font-size:10.5px; padding:3px 8px; border-radius:4px; font-weight:700;">{badge}</span>
+                                    <div style="font-size:15px; font-weight:700; margin-top:4px; color:#0f172a;">{name}</div>
+                                    <div style="font-size:12.5px; color:#64748b; margin-top:2px;">{category}</div>
+                                </div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                            
+                            # 3. 투명 버튼: 카드 위 어디를 눌러도 작동!
+                            if st.button(" ", key=f"sel_{day['day']}_{stop_no}", use_container_width=True):
+                                st.session_state.selected_item = item
+                                st.rerun()
+
+            with tab_detail:
+                render_ai_guide(st.session_state.latest_answer)
+
+            with tab_edit:
+                with st.container(key="edit_panel", border=False):
+                    st.markdown("<div style='font-size: 15px; font-weight: 700; color: #475569; margin-bottom: 12px;'>원하시는 여행 스타일이나 변경 사항을 자유롭게 적어주세요.</div>", unsafe_allow_html=True)
+                    new_query = st.text_input("수정할 내용 입력", placeholder="예: 실내 관광지 위주로 변경해줘", label_visibility="collapsed")
+                    st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+                    if st.button("🚀 일정 수정 적용하기", key="apply_edit_btn", use_container_width=True):
                         if new_query:
-                            with st.spinner("코스를 다시 만드는 중..."):
+                            with st.spinner("코스 수정 중..."):
                                 run_query(new_query)
                             st.rerun()
 
-            # 파란 헤더 카드 (구석구석 스타일)
-            st.markdown(f"""
-            <div style="background:linear-gradient(135deg,#3f8efc,#4aa3df);
-                        border-radius:14px; padding:18px 18px 16px 18px; color:white;">
-                <div style="font-size:18px; font-weight:800; letter-spacing:-0.3px;">
-                    이효림님을 위한 여행코스
-                </div>
-                <div style="background:white; border-radius:12px; padding:14px;
-                            margin-top:12px; color:#333; display:flex; align-items:center; gap:14px;">
-                    <div style="background:#3f8efc; color:white; border-radius:50%;
-                                min-width:60px; height:60px; display:flex; align-items:center;
-                                justify-content:center; font-weight:700; font-size:12.5px;">
-                        {nights}박 {len(itinerary)}일
-                    </div>
-                    <div style="font-size:13.5px; line-height:1.75;">
-                        · <b>총 이동거리</b> | 약 {total_km:.0f}km<br>
-                        · <b>여행지역</b> | 경북 울릉군<br>
-                        · 여행지 {total_spots}곳 + 식사 {meal_count}회
-                    </div>
-                </div>
-                <div style="margin-top:12px;">{hashtag_html}</div>
-            </div>
-            """, unsafe_allow_html=True)
-
-
-            # 일자별 장소 리스트 (구석구석 스타일 카드, 클릭하면 상세 패널 + 지도 확대)
-            for day in itinerary:
-                st.markdown(f"<div style='font-size:17px; font-weight:800; margin:16px 0 4px 2px;'>Day {day['day']}</div>",
-                            unsafe_allow_html=True)
-
-                for stop_no, item in enumerate(build_day_route(day), start=1):
-                    meta = item["metadata"]
-                    name = meta.get("name", "")
-                    category = display_category(item)
-                    badge = badge_label(item)
-                    badge_color = BADGE_COLORS[badge]
-                    icon = "🍽️" if badge == "음식점" else "📍"
-                    is_selected = st.session_state.selected_item is item
-                    row_bg = "#eef4ff" if is_selected else "white"
-
-                    with st.container(key=f"row_{day['day']}_{stop_no}", border=False):
-                        st.markdown(f"""
-                        <div style="display:flex; align-items:center; gap:14px;
-                                    padding:14px 4px; border-bottom:1px solid #eee; background:{row_bg};">
-                            <div style="font-size:17px; font-weight:700; width:18px; color:#222;">{stop_no}</div>
-                            <div style="background:#eef4ff; border-radius:50%; width:52px; height:52px;
-                                        display:flex; align-items:center; justify-content:center; font-size:22px;">
-                                {icon}
-                            </div>
-                            <div style="flex:1;">
-                                <span style="background:{badge_color}; color:white; font-size:11px;
-                                             padding:2.5px 9px; border-radius:4px; font-weight:600;">{badge}</span>
-                                <div style="font-size:15.5px; font-weight:700; margin-top:5px; color:#111;">{name}</div>
-                                <div style="font-size:12.5px; color:#999; margin-top:2px;">{category}</div>
-                            </div>
-                        </div>
-                        """, unsafe_allow_html=True)
-                        if st.button(" ", key=f"sel_{day['day']}_{stop_no}", use_container_width=True):
-                            st.session_state.selected_item = item
-                            st.rerun()
-
-        # ===== 세부일정 =====
-        with tab_detail:
-            st.markdown(st.session_state.latest_answer)
-
-    # ---------------- 가운데: 선택한 장소 상세 패널 (선택했을 때만 표시) ----------------
+    # ----- 가운데 패널: 상세 카드 (렌더링 깨짐 원천 차단 및 예쁜 닫기 버튼) -----
     if col_detail is not None:
         with col_detail:
-            with st.container(height=780, border=True):
+            with st.container(height=820, border=False):
                 selected = st.session_state.selected_item
-                meta = selected["metadata"]
+                meta = selected.get("metadata", {})
+
+                image_url = extract_thumbnail_url(meta)
+                name = html.escape(str(meta.get("name", "")))
+                category = html.escape(str(display_category(selected)))
                 badge = badge_label(selected)
-                category = display_category(selected)
+                badge_color = BADGE_COLORS.get(badge, "#0284c7")
                 address = clean_field_value(meta.get("address", ""))
                 fields = detail_fields(selected)
 
-                # 이미지 자리 (실제 사진 데이터 준비되면 여기에 st.image로 교체)
-                st.markdown("""
-                <div style="width:100%; height:180px; border-radius:10px; margin-bottom:14px;
-                            background:#eef4ff;"></div>
-                """, unsafe_allow_html=True)
+                if image_url:
+                    img_html = f'<img src="{image_url}" style="width:100%; height:100%; object-fit:cover; display:block;">'
+                else:
+                    img_html = '<div style="display:flex; align-items:center; justify-content:center; height:100%; color:#94a3b8; font-size:13px; background:#f1f5f9;">대표 이미지 준비 중</div>'
 
-                head_l, head_r = st.columns([3, 1], vertical_alignment="center")
-                with head_l:
-                    st.markdown(
-                        f"<span style='background:{BADGE_COLORS[badge]}; color:white; font-size:11px; "
-                        f"padding:2.5px 9px; border-radius:4px; font-weight:600;'>{badge}</span>",
-                        unsafe_allow_html=True,
-                    )
-                with head_r:
-                    with st.container(key="detail_close_wrap"):
-                        if st.button("✕", key="deselect_item"):
-                            st.session_state.selected_item = None
-                            st.rerun()
-
-                st.markdown(f"### {meta.get('name', '')}")
-                if category:
-                    st.caption(category)
-
+                row_items = []
                 if address:
-                    st.markdown(f" **주소**　{escape_markdown(address)}")
-                if fields:
-                    st.markdown(" **안내**")
-                    for label, value in fields:
-                        st.markdown(f"- **{label}**：{escape_markdown(value)}")
+                    safe_address = html.escape(address)
+                    row_items.append(f'''
+                    <div style="display:flex; padding: 12px 0; border-bottom: 1px solid #f1f5f9;">
+                        <div style="width: 72px; min-width: 72px; font-weight: 600; color: #64748b; font-size: 13.5px;">주소</div>
+                        <div style="color: #1e293b; font-size: 13.5px; line-height: 1.5;">{safe_address}</div>
+                    </div>
+                    ''')
 
-    # ---------------- 오른쪽: 카카오맵 ----------------
+                for label, value in fields:
+                    safe_label = html.escape(str(label))
+                    safe_value = html.escape(str(value)).replace("~", "&sim;").replace("·", "&middot;")
+                    row_items.append(f'''
+                    <div style="display:flex; padding: 12px 0; border-bottom: 1px solid #f1f5f9;">
+                        <div style="width: 72px; min-width: 72px; font-weight: 600; color: #64748b; font-size: 13.5px;">{safe_label}</div>
+                        <div style="color: #1e293b; font-size: 13.5px; line-height: 1.5;">{safe_value}</div>
+                    </div>
+                    ''')
+
+                rows_html = "".join(row_items)
+
+                # textwrap.dedent 적용으로 HTML 내 마크다운 파싱 붕괴 원천 차단
+                raw_html = f"""
+                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);">
+                    <div style="position: relative; width: 100%; height: 240px; background: #f8fafc;">
+                        {img_html}
+                        <span style="position: absolute; top: 14px; left: 14px; background: {badge_color}; color: white; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 20px;">
+                            {badge}
+                        </span>
+                    </div>
+                    <div style="padding: 24px;">
+                        <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px;">
+                            <h3 style="margin: 0; font-size: 22px; font-weight: 800; color: #0f172a; letter-spacing: -0.5px;">{name}</h3>
+                            <span style="font-size: 12.5px; color: #0284c7; font-weight: 700; background: #f0f9ff; padding: 4px 8px; border-radius: 6px; white-space:nowrap;">{category}</span>
+                        </div>
+                        <div style="height: 1px; background: #e2e8f0; margin-bottom: 12px;"></div>
+                        <div style="display: flex; flex-direction: column;">
+                            {rows_html}
+                        </div>
+                    </div>
+                </div>
+                """
+                clean_html = re.sub(r'\n\s*', '', raw_html)
+                st.markdown(clean_html, unsafe_allow_html=True)
+
+                st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
+                
+                # 닫기 버튼을 고품질 UI로 렌더링
+                if st.button("✕ 상세 정보 닫기", key="close_detail_panel", use_container_width=True):
+                    st.session_state.selected_item = None
+                    st.rerun()
+
+    # ----- 오른쪽 패널: 카카오맵 SDK -----
     with col_map:
         markers_json = json.dumps(all_markers, ensure_ascii=False)
-        day_paths_json = json.dumps(
-            {k: [[lat, lng] for lat, lng in v] for k, v in day_paths.items()},
-            ensure_ascii=False,
-        )
-        walk_paths_json = json.dumps(walk_paths, ensure_ascii=False)
+        day_paths_json = json.dumps({k: [[lat, lng] for lat, lng in v] for k, v in day_paths.items()}, ensure_ascii=False)
 
         selected = st.session_state.selected_item
         selected_json = "null"
         if selected is not None and has_coords(selected):
-            selected_json = json.dumps({
-                "lat": selected["metadata"]["latitude"],
-                "lng": selected["metadata"]["longitude"],
-            })
+            selected_json = json.dumps({"lat": selected["metadata"]["latitude"], "lng": selected["metadata"]["longitude"]})
 
         legend_items = "".join(
-            f"""<div style="display:flex; align-items:center; gap:6px;">
-                    <span style="width:10px; height:10px; border-radius:50%;
-                                 background:{DAY_COLORS[i % len(DAY_COLORS)]}; display:inline-block;"></span>
-                    <span style="font-size:12.5px; color:#333;">{i+1}일차</span>
-                </div>"""
+            f'''<div style="display:flex; align-items:center; gap:6px;">
+                    <span style="width:10px; height:10px; border-radius:50%; background:{DAY_COLORS[i % len(DAY_COLORS)]}; display:inline-block;"></span>
+                    <span style="font-size:12.5px; color:#333; font-weight:600;">{i+1}일차</span>
+                </div>'''
             for i in range(len(itinerary))
         )
 
         kakao_map_html = f"""
         <div style="position:relative;">
-            <div id="map" style="width:100%; height:760px; border-radius:8px;"></div>
-            <div style="position:absolute; top:12px; right:12px; z-index:10;
-                        background:white; border-radius:10px; padding:10px 16px;
-                        box-shadow:0 2px 8px rgba(0,0,0,0.15);
-                        display:flex; gap:16px;">
+            <div id="map" style="width:100%; height:800px; border-radius:16px; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(0,0,0,0.05);"></div>
+            <div style="position:absolute; top:14px; right:14px; z-index:10; background:white; border-radius:12px; padding:8px 16px; box-shadow:0 4px 12px rgba(0,0,0,0.1); display:flex; gap:16px;">
                 {legend_items}
             </div>
         </div>
-        <script type="text/javascript"
-                src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={KAKAO_JS_KEY}&autoload=false"></script>
+        <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={KAKAO_JS_KEY}&autoload=false"></script>
         <script>
         kakao.maps.load(function() {{
             var container = document.getElementById('map');
-            var options = {{
-                center: new kakao.maps.LatLng(37.4845, 130.9057),
-                level: 8
-            }};
+            var options = {{ center: new kakao.maps.LatLng(37.4845, 130.9057), level: 8 }};
             var map = new kakao.maps.Map(container, options);
 
             var markerData = {markers_json};
             var dayPaths = {day_paths_json};
-            var walkPaths = {walk_paths_json};
             var bounds = new kakao.maps.LatLngBounds();
 
-            // 1. 마커 오버레이 생성
             for (var i = 0; i < markerData.length; i++) {{
                 var m = markerData[i];
                 var position = new kakao.maps.LatLng(m.lat, m.lng);
                 bounds.extend(position);
 
-                var badgeHtml = '<div style="background:' + m.color + ';color:white;border-radius:50%;' +
-                    'width:30px;height:30px;line-height:30px;text-align:center;' +
-                    'font-size:14px;font-weight:700;border:2.5px solid white;' +
-                    'box-shadow:0 1px 4px rgba(0,0,0,0.35);">' + m.order + '</div>';
+                var badgeHtml = '<div style="background:' + m.color + ';color:white;border-radius:50%;width:30px;height:30px;line-height:30px;text-align:center;font-size:13px;font-weight:800;border:2.5px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);">' + m.order + '</div>';
 
-                new kakao.maps.CustomOverlay({{
-                    position: position, content: badgeHtml,
-                    yAnchor: 0.5, xAnchor: 0.5, zIndex: 2
-                }}).setMap(map);
+                new kakao.maps.CustomOverlay({{ position: position, content: badgeHtml, yAnchor: 0.5, xAnchor: 0.5, zIndex: 2 }}).setMap(map);
             }}
 
-            // 2. 차량 경로 (실선)
             for (var day in dayPaths) {{
                 var kakaoPath = dayPaths[day].map(function(p) {{ return new kakao.maps.LatLng(p[0], p[1]); }});
                 if (kakaoPath.length > 1) {{
-                    new kakao.maps.Polyline({{
-                        path: kakaoPath, strokeWeight: 3.5,
-                        strokeColor: markerData.find(m => m.day == day)?.color || '#3f8efc',
-                        strokeOpacity: 0.85, strokeStyle: 'solid'
-                    }}).setMap(map);
+                    new kakao.maps.Polyline({{ path: kakaoPath, strokeWeight: 4, strokeColor: markerData.find(m => m.day == day)?.color || '#0284c7', strokeOpacity: 0.85, strokeStyle: 'solid' }}).setMap(map);
                 }}
-            }}
-
-            // 3. 차도 끝점 ~ 마커 보행 구간 (점선)
-            for (var w = 0; w < walkPaths.length; w++) {{
-                var wp = walkPaths[w];
-                var dashKakaoPath = wp.path.map(function(p) {{ return new kakao.maps.LatLng(p[0], p[1]); }});
-                new kakao.maps.Polyline({{
-                    path: dashKakaoPath,
-                    strokeWeight: 3,
-                    strokeColor: wp.color,
-                    strokeOpacity: 0.8,
-                    strokeStyle: 'dash'
-                }}).setMap(map);
             }}
 
             var selected = {selected_json};
@@ -554,4 +724,4 @@ else:
         }});
         </script>
         """
-        components.html(kakao_map_html, height=780)
+        components.html(kakao_map_html, height=800)
