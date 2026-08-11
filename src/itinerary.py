@@ -28,10 +28,10 @@ DAILY_BUDGET_MIN = 360    # 하루 관광 시간 예산(분 단위) - 이동+체
 VISIT_MIN_PER_SPOT = 60 # 관광지 한 곳에 머무르는 시간(분)  
 AVG_SPEED_KMH = 30  # 이동 평균 속도 - TODO 논의 필요
 
-COVISIT_WEIGHT_KM = 5.0 # 연관순위 1위 조합에 줄 최대 가중치(km 환산)    
+COVISIT_WEIGHT_KM = 0.0 # 연관순위 1위 조합에 줄 최대 가중치(km 환산)  - TODO 데이터 추가한 결과 보고 점수 설정하기  
 COVISIT_MAX_RANK = 10 # 최대 연관순위 (이 순위보다 밖이면 가중치 0)
-TIE_THRESHOLD_KM = 0.5 # 검색순위를 반영할 경계치 - 이 이내이면 동점으로 보고 검색순위로 결정
-FIRST_PICK_POOL_SIZE = 3
+TIE_THRESHOLD_KM = 0.0 # 검색순위를 반영할 경계치 - 이 이내이면 동점으로 보고 검색순위로 결정 - TODO 데이터 추가한 결과 보고 점수 설정하기  
+FIRST_PICK_POOL_SIZE = 3 
 # ================================================================================
 
 _RELATED_SPOTS_PATH = os.path.join(
@@ -190,9 +190,9 @@ def plan_itinerary(candidates: list[dict], trip_days: int) -> list[dict]:
 if __name__ == "__main__":
     from retrieve import retrieve_spots
 
-    test_query = "1박 2일 관광지 추천해줘"
+    test_query = "2박 3일 관광지 추천해줘"
     candidates = retrieve_spots(test_query)
-    itinerary = plan_itinerary(candidates, trip_days=2)
+    itinerary = plan_itinerary(candidates, trip_days=3)
 
     print(f"질문: {test_query}\n")
     for day in itinerary:
