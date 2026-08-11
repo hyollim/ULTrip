@@ -1,3 +1,7 @@
+"""
+app.py - 울릉트립 AI 여행비서 (디자인 퀄리티 고도화 및 레이아웃 최적화)
+"""
+
 import json
 import math
 import os
@@ -52,7 +56,6 @@ html, body {
 [data-testid="stMain"], .main .block-container {
     background: transparent !important;
 }
-* { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif !important; }
 
 /* 양쪽 여백 축소 및 넓게 쓰기 */
 .block-container {
@@ -64,7 +67,6 @@ html, body {
 header[data-testid="stHeader"] { visibility: hidden; }
 footer { visibility: hidden; }
 
-/* 기본 버튼 스타일링 (상세 정보 닫기, 메인으로 돌아가기 등) */
 div[data-testid="stButton"] > button {
     background-color: #ffffff !important;
     border: 1px solid #e2e8f0 !important;
@@ -233,6 +235,7 @@ st.markdown(f"""
     </div>
 </div>
 """, unsafe_allow_html=True)
+
 
 # ---------- 세션 상태 초기화 ----------
 if "graph_app" not in st.session_state:
