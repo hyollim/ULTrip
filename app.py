@@ -1,5 +1,5 @@
 """
-app.py - 울릉트립 AI 여행비서 (디자인 퀄리티 고도화 및 레이아웃 최적화)
+app.py - 울릉트립 AI 여행비서
 """
 
 import json
@@ -23,6 +23,7 @@ from parse_route_intent import is_route_question
 from route import resolve_routing_points, get_car_route
 from weather import fetch_ulleungdo_forecast
 from weather_banner import render_weather_banner
+from parking import render_parking_tab, get_selected_parking_marker
 
 load_dotenv(override=True)
 KAKAO_JS_KEY = os.getenv("KAKAO_JS_KEY")
@@ -93,7 +94,7 @@ button[data-baseweb="tab"] {
     font-weight: 700 !important;
     color: #94a3b8 !important;
     padding: 12px 26px !important;
-    margin-right: 4px !important;
+    margin-right: 20px !important;
     position: relative !important;
 }
 button[data-baseweb="tab"]:not(:last-of-type)::after {
@@ -116,7 +117,7 @@ div[data-baseweb="tab-highlight"], [data-baseweb="tab-highlight"] {
 div[data-baseweb="tab-border"], [data-baseweb="tab-border"] {
     background-color: #e2e8f0 !important;
 }
-[data-testid="stTabs"] [role="tablist"] { gap: 4px; }
+[data-testid="stTabs"] [role="tablist"] { gap: 24px !important; }
 
 
 /* 입력창(채팅/텍스트) 폰트 및 라운드 통일 */
@@ -618,8 +619,8 @@ else:
     with col_left:
         with st.container(height=820, border=False):
             
-            # 동급 탭 3개 배치 ("일정 수정하기" 포함)
-            tab_summary, tab_detail, tab_edit = st.tabs(["여행 요약", "AI 코스 가이드", "맞춤 일정 수정하기"])
+            # 동급 탭 4개 배치 ("주변 주차장" 포함)
+            tab_summary, tab_detail, tab_edit, tab_parking = st.tabs(["여행 요약", "AI 코스 가이드", "맞춤 일정 수정하기", "주변 주차장"])
 
             with tab_summary:
                 for day in itinerary:
@@ -674,6 +675,9 @@ else:
                             with st.spinner("코스 수정 중..."):
                                 run_query(new_query)
                             st.rerun()
+
+            with tab_parking:
+                render_parking_tab()
 
     # ----- 가운데 패널: 상세 카드 (렌더링 깨짐 원천 차단 및 예쁜 닫기 버튼) -----
     if col_detail is not None:
@@ -759,6 +763,9 @@ else:
         if selected is not None and has_coords(selected):
             selected_json = json.dumps({"lat": selected["metadata"]["latitude"], "lng": selected["metadata"]["longitude"]})
 
+        selected_parking_marker = get_selected_parking_marker()
+        selected_parking_json = json.dumps(selected_parking_marker, ensure_ascii=False) if selected_parking_marker else "null"
+
         legend_items = "".join(
             f'''<div style="display:flex; align-items:center; gap:6px;">
                     <span style="width:10px; height:10px; border-radius:50%; background:{DAY_COLORS[i % len(DAY_COLORS)]}; display:inline-block;"></span>
@@ -814,8 +821,21 @@ else:
                 }}
             }}
 
+            var selectedParking = {selected_parking_json};
+            if (selectedParking) {{
+                var pPos = new kakao.maps.LatLng(selectedParking.lat, selectedParking.lng);
+                var pBadgeHtml = '<div style="display:flex; flex-direction:column; align-items:center;">' +
+                    '<div style="background:#1E3A8A; color:white; border-radius:50%; width:34px; height:34px; line-height:34px; text-align:center; font-size:16px; font-weight:900; border:3px solid white; box-shadow:0 3px 8px rgba(0,0,0,0.35);">P</div>' +
+                    '<div style="background:white; color:#1E3A8A; font-size:11px; font-weight:800; padding:2px 8px; border-radius:8px; margin-top:4px; box-shadow:0 2px 6px rgba(0,0,0,0.15); white-space:nowrap;">' + selectedParking.name + '</div>' +
+                    '</div>';
+                new kakao.maps.CustomOverlay({{ position: pPos, content: pBadgeHtml, yAnchor: 1, xAnchor: 0.5, zIndex: 3 }}).setMap(map);
+            }}
+
             var selected = {selected_json};
-            if (selected) {{
+            if (selectedParking) {{
+                map.setCenter(new kakao.maps.LatLng(selectedParking.lat, selectedParking.lng));
+                map.setLevel(4);
+            }} else if (selected) {{
                 map.setCenter(new kakao.maps.LatLng(selected.lat, selected.lng));
                 map.setLevel(4);
             }} else if (markerData.length > 0) {{
