@@ -9,6 +9,7 @@ import re
 import sys
 import html
 import textwrap
+from datetime import datetime, timedelta
 import streamlit as st
 import streamlit.components.v1 as components
 from dotenv import load_dotenv
@@ -20,6 +21,8 @@ from geo import haversine_km
 from route_info_view import render_route_info 
 from parse_route_intent import is_route_question
 from route import resolve_routing_points, get_car_route
+from weather import fetch_ulleungdo_forecast
+from weather_banner import render_weather_banner
 
 load_dotenv(override=True)
 KAKAO_JS_KEY = os.getenv("KAKAO_JS_KEY")
@@ -451,6 +454,37 @@ def build_day_route(day: dict) -> list:
     return route
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def _cached_forecast():
+    """기상청 API는 30분 캐시 — 매 rerun마다 호출하지 않도록"""
+    return fetch_ulleungdo_forecast()
+
+
+def apply_weather_adjustment(itinerary: list, forecast: dict) -> list:
+    """
+    비 예보(is_rainy=True)인 날은 실내 관광지(indoor_only/indoor_outdoor)를 앞으로,
+    실외 전용(outdoor_only)은 뒤로 안정 정렬(stable sort)한다.
+    안정 정렬이라 itinerary.py가 짠 동선 순서는 그룹 내에서 최대한 유지됨.
+    여행 시작일은 '오늘'로 가정(데모용 단순화 — 실제로는 사용자가 지정한 출발일 기준이어야 함).
+    """
+    if not forecast:
+        for day in itinerary:
+            day["weather_info"] = None
+        return itinerary
+
+    today = datetime.now().date()
+    for day in itinerary:
+        day_date = today + timedelta(days=day["day"] - 1)
+        info = forecast.get(day_date.strftime("%Y%m%d"))
+        day["weather_info"] = info
+        if info and info["is_rainy"]:
+            def _indoor_priority(item):
+                io = item["metadata"].get("indoor_outdoor", "")
+                return 0 if io in ("indoor_only", "indoor_outdoor") else 1
+            day["spots"] = sorted(day["spots"], key=_indoor_priority)
+    return itinerary
+
+
 # ==========================================================
 # 1단계: 히어로 자연어 검색 화면 (컴팩트한 원본 레이아웃 복원)
 # ==========================================================
@@ -500,6 +534,8 @@ elif st.session_state.stage == "route_info":
 # ==========================================================
 else:
     itinerary = st.session_state.latest_itinerary
+    weather_forecast = _cached_forecast()
+    itinerary = apply_weather_adjustment(itinerary, weather_forecast)
     day_routes = [build_day_route(day) for day in itinerary]
 
     all_markers, day_paths, walk_paths = [], {}, []
@@ -568,6 +604,8 @@ else:
 
     st.markdown("<div style='height:20px;'></div>", unsafe_allow_html=True)
     render_stat_cards(len(itinerary) - 1, len(itinerary), total_km, total_spots, meal_count)
+
+    render_weather_banner(itinerary)
 
     show_detail = st.session_state.selected_item is not None
     if show_detail:
