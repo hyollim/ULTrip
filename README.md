@@ -49,32 +49,35 @@ app.py (Streamlit UI) — 카카오맵 시각화
 
 ```
 ULTrip/
-├── src/                        # 실행되는 앱 코드
-│   ├── app.py                  # Streamlit 진입점 (초기화면/계획화면/교통정보화면)
-│   ├── route_info_view.py      # 교통편 안내 화면
-│   ├── graph.py                # LangGraph 파이프라인 구성
-│   ├── retrieve.py             # 벡터 검색
-│   ├── itinerary.py            # 일자별 코스 배분 로직
-│   ├── generate.py             # 자연어 답변 생성
-│   ├── parse_trip_days.py      # 여행 일수 파싱 (정규식)
-│   ├── parse_route_intent.py   # 교통편 질문 의도 분류
-│   ├── route.py                # 카카오모빌리티 실제 차량 경로
-│   ├── weather.py / weather_banner.py  # 날씨 반영
-│   ├── parking.py              # 주차장 안내
-│   ├── geo.py                  # 공용 거리 계산 유틸
-│   └── chroma_db/              # 로컬 벡터DB (git 미포함)
-├── (데이터 파이프라인 스크립트: 01~05 순서로 1회 실행)
-│   ├── 01_seed_firestore.ipynb     # Firestore에 원본 데이터 업로드
-│   ├── 02_geocode_spots.py         # 주소 → 좌표 지오코딩
-│   ├── 03_build_vectorstore.py     # Firestore → Chroma 임베딩
-│   ├── 04_load_search_rank.py      # 검색순위 CSV → Firestore 병합
-│   └── 05_build_related_spots.py   # 연관 관광지 CSV → 정적 JSON 생성
+├── .streamlit/
 ├── data/
-│   ├── raw/                    # 원본 CSV (related_spots/, search_ranking_*.csv)
-│   └── processed/              # 가공된 JSON (tourist_spots, restaurants, related_spots, access_routes)
-├── firebase-key.json            # Firestore 서비스 계정 키 (git 미포함, 개별 전달)
+│   ├── processed/               # 가공된 JSON (tourist_spots, restaurants, related_spots, access_routes)
+│   └── raw/                     # 원본 CSV (related_spots/, search_ranking_*.csv)
+├── src/
+│   ├── chroma_db/               # 로컬 벡터DB (git 미포함)
+│   ├── 01_seed_firestore.ipynb  # Firestore에 원본 데이터 업로드
+│   ├── 02_geocode_spots.py      # 주소 → 좌표 지오코딩
+│   ├── 03_build_vectorstore.py  # Firestore → Chroma 임베딩
+│   ├── 04_load_search_rank.py   # 검색순위 CSV → Firestore 병합
+│   ├── 05_build_related_spots.py # 연관 관광지 CSV → 정적 JSON 생성
+│   ├── generate.py              # 자연어 답변 생성
+│   ├── geo.py                   # 공용 거리 계산 유틸
+│   ├── graph.py                 # LangGraph 파이프라인 구성
+│   ├── itinerary.py             # 일자별 코스 배분 로직
+│   ├── parking.py               # 주차장 안내
+│   ├── parse_route_intent.py    # 교통편 질문 의도 분류
+│   ├── parse_trip_days.py       # 여행 일수 파싱 (정규식)
+│   ├── retrieve.py              # 벡터 검색
+│   ├── route_info_view.py       # 교통편 안내 화면
+│   ├── route.py                 # 카카오모빌리티 실제 차량 경로
+│   ├── tour_api_related.py      # 한국관광공사 API 탐색용 테스트 스크립트(파이프라인 미연결)
+│   ├── weather_banner.py        # 날씨 배너 UI
+│   └── weather.py               # 날씨 반영
 ├── .env                          # API 키 모음 (git 미포함)
-└── README.md
+├── .gitignore
+├── app.py                        # Streamlit 진입점 (초기화면/계획화면/교통정보화면)
+├── README.md
+└── requirements.txt
 ```
 
 

@@ -12,5 +12,10 @@ __pycache__/
 # OS
 .DS_Store
 
-## src/chroma_db/
+# Local data and generated vector indexes
+/data/raw/search_ranking_202508_202606.csv
+/data/raw/related_spots/
+/data/processed/related_spots.json
+/chroma_db/
+/src/chroma_db/
 venv/
