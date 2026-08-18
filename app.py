@@ -1,5 +1,5 @@
 """
-app.py - 울릉트립 AI 여행비서
+app.py - 울릉트립 AI 여행비서 (디자인 퀄리티 고도화 및 레이아웃 최적화)
 """
 
 import json
@@ -592,6 +592,16 @@ else:
     total_spots = sum(len(day["spots"]) for day in itinerary)
     meal_count = sum((1 if day.get("lunch") else 0) + (1 if day.get("dinner") else 0) for day in itinerary)
 
+    # 0. 메인 화면으로 돌아가기 버튼 (route_info_view.py와 동일한 패턴)
+    col_back, _ = st.columns([1, 4])
+    with col_back:
+        if st.button("← 메인 화면으로 돌아가기", key="btn_back_from_planned"):
+            st.session_state.stage = "initial"
+            st.session_state.selected_item = None
+            st.rerun()
+
+    st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+
     # 1. Teal-Blue 그라데이션 배너
     st.markdown(f"""
     <div style="background: linear-gradient(135deg, #0D9488 0%, #0284C7 100%); border-radius: 18px; padding: 32px 36px; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.18);">
@@ -620,7 +630,7 @@ else:
         with st.container(height=820, border=False):
             
             # 동급 탭 4개 배치 ("주변 주차장" 포함)
-            tab_summary, tab_detail, tab_edit, tab_parking = st.tabs(["여행 요약", "AI 코스 가이드", "맞춤 일정 수정하기", "주변 주차장"])
+            tab_summary, tab_detail, tab_edit, tab_parking = st.tabs(["여행 요약", "AI 코스 가이드", "맞춤 일정 수정하기", "🅿️ 주변 주차장"])
 
             with tab_summary:
                 for day in itinerary:
